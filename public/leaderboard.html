@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leaderboard — Escape Room Coding</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+<div class="container">
+    <div class="header">
+        <h1>🏆 LEADERBOARD</h1>
+        <p class="subtitle">Escape Room Coding Challenge</p>
+    </div>
+
+    <div class="card card-glow">
+        <table class="leaderboard-table">
+            <thead>
+                <tr>
+                    <th>Rank</th>
+                    <th>Name</th>
+                    <th>Team</th>
+                    <th>Rooms</th>
+                    <th>Time</th>
+                    <th>Penalty</th>
+                    <th>Wrong</th>
+                </tr>
+            </thead>
+            <tbody id="lb-body">
+                <tr><td colspan="7" class="text-center text-dim" style="padding:2rem;">Waiting for data...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div class="text-center mt-2">
+        <a href="/" class="btn btn-primary">Back to Challenge</a>
+    </div>
+</div>
+
+<script>
+function fmtTime(sec) {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+}
+
+function renderBoard(board) {
+    const tbody = document.getElementById('lb-body');
+    if (!board.length) {
+        tbody.innerHTML = '<tr><td colspan="7" class="text-center text-dim" style="padding:2rem;">No participants yet.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = board.map(p => `
+        <tr>
+            <td class="rank ${p.rank <= 3 ? 'rank-' + p.rank : ''}">#${p.rank}</td>
+            <td><strong>${esc(p.name)}</strong></td>
+            <td class="text-dim">${esc(p.team_name)}</td>
+            <td><span class="badge badge-info">${p.rooms_escaped}/6</span></td>
+            <td>${fmtTime(p.total_time_sec)}</td>
+            <td class="text-dim">+${fmtTime(p.penalty_sec)}</td>
+            <td>${p.wrong_attempts ? '<span class="badge badge-danger">' + p.wrong_attempts + '</span>' : '—'}</td>
+        </tr>
+    `).join('');
+}
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+const socket = io();
+socket.on('leaderboard-update', renderBoard);
+socket.emit('request-leaderboard');
+</script>
+</body>
+</html>

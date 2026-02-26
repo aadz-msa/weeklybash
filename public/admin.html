@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Dashboard — Escape Room Coding</title>
+    <link rel="stylesheet" href="/css/style.css">
+    <script src="/socket.io/socket.io.js"></script>
+    <style>
+        .admin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+        @media (max-width: 900px) { .admin-grid { grid-template-columns: 1fr; } }
+        .stat-card { padding: 1.5rem; text-align: center; }
+        .stat-card .num { font-family: var(--font-display); font-size: 2.5rem; color: var(--accent); }
+        .stat-card .lbl { color: var(--text-dim); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 2px; margin-top: .5rem; }
+        .participant-row { display: flex; align-items: center; justify-content: space-between; padding: 0.75rem; border-bottom: 1px solid var(--border); }
+        .participant-row:last-child { border-bottom: none; }
+    </style>
+</head>
+<body>
+
+<!-- ═══ ADMIN LOGIN ═══ -->
+<div id="admin-login" class="container">
+    <div class="header">
+        <h1>🛡️ ADMIN</h1>
+        <p class="subtitle">Dashboard</p>
+    </div>
+    <div class="card card-glow" style="max-width:400px;margin:2rem auto;">
+        <div style="margin-bottom:1rem;">
+            <label>Username</label>
+            <input id="adm-user" type="text" placeholder="admin">
+        </div>
+        <div style="margin-bottom:1.5rem;">
+            <label>Password</label>
+            <input id="adm-pass" type="password" placeholder="••••••">
+        </div>
+        <button id="btn-adm-login" class="btn btn-primary w-full" style="justify-content:center;">Login</button>
+        <p id="adm-error" class="text-sm mt-1" style="color:var(--danger);display:none;"></p>
+    </div>
+</div>
+
+<!-- ═══ ADMIN DASHBOARD ═══ -->
+<div id="admin-dash" class="container hidden">
+    <div class="header">
+        <h1>🛡️ ADMIN DASHBOARD</h1>
+        <p class="subtitle">Escape Room Coding Challenge</p>
+    </div>
+
+    <!-- Stats Row -->
+    <div class="admin-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 1.5rem;">
+        <div class="card stat-card">
+            <div class="num" id="stat-participants">0</div>
+            <div class="lbl">Participants</div>
+        </div>
+        <div class="card stat-card">
+            <div class="num" id="stat-active">0</div>
+            <div class="lbl">Active</div>
+        </div>
+        <div class="card stat-card">
+            <div class="num" id="stat-finished">0</div>
+            <div class="lbl">All Rooms Done</div>
+        </div>
+        <div class="card stat-card">
+            <div class="num" id="stat-status" style="font-size:1.2rem;">—</div>
+            <div class="lbl">Contest Status</div>
+        </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="card" style="margin-bottom:1.5rem;">
+        <h3 style="font-family:var(--font-display);font-size:0.9rem;color:var(--accent);margin-bottom:1rem;">CONTEST CONTROLS</h3>
+        <div class="flex gap-2">
+            <button id="btn-contest-start" class="btn btn-success">▶ Start Contest</button>
+            <button id="btn-contest-end" class="btn btn-danger">⏹ End Contest</button>
+            <a href="/board" target="_blank" class="btn btn-primary">📊 Public Leaderboard</a>
+        </div>
+    </div>
+
+    <div class="admin-grid">
+        <!-- Live Leaderboard -->
+        <div class="card">
+            <h3 style="font-family:var(--font-display);font-size:0.9rem;color:var(--accent);margin-bottom:1rem;">LIVE LEADERBOARD</h3>
+            <table class="leaderboard-table">
+                <thead>
+                    <tr><th>#</th><th>Name</th><th>Team</th><th>Rooms</th><th>Time</th><th>Wrong</th></tr>
+                </thead>
+                <tbody id="adm-lb-body">
+                    <tr><td colspan="6" class="text-center text-dim">Loading...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Participant Details -->
+        <div class="card">
+            <h3 style="font-family:var(--font-display);font-size:0.9rem;color:var(--accent);margin-bottom:1rem;">PARTICIPANT DETAILS</h3>
+            <div id="adm-participants" style="max-height:500px;overflow-y:auto;">
+                <p class="text-dim text-sm">Loading...</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+const API = '';
+let isAdmin = false;
+
+function fmtTime(sec) {
+    const m = String(Math.floor(sec / 60)).padStart(2, '0');
+    const s = String(sec % 60).padStart(2, '0');
+    return `${m}:${s}`;
+}
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+/* ─── Admin Login ─── */
+document.getElementById('btn-adm-login').addEventListener('click', async () => {
+    const user = document.getElementById('adm-user').value.trim();
+    const pass = document.getElementById('adm-pass').value;
+    const errEl = document.getElementById('adm-error');
+    errEl.style.display = 'none';
+
+    try {
+        const res = await fetch(`${API}/api/admin/login`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: user, password: pass })
+        });
+        if (!res.ok) throw new Error('Invalid credentials');
+        isAdmin = true;
+        document.getElementById('admin-login').classList.add('hidden');
+        document.getElementById('admin-dash').classList.remove('hidden');
+        refresh();
+        setInterval(refresh, 5000);
+    } catch (e) {
+        errEl.textContent = e.message;
+        errEl.style.display = 'block';
+    }
+});
+
+/* ─── Refresh data ─── */
+async function refresh() {
+    try {
+        const [lbRes, pRes, cRes] = await Promise.all([
+            fetch(`${API}/api/admin/leaderboard`),
+            fetch(`${API}/api/admin/participants`),
+            fetch(`${API}/api/admin/contest/status`)
+        ]);
+        const board = await lbRes.json();
+        const participants = await pRes.json();
+        const contest = await cRes.json();
+
+        renderAdminLeaderboard(board);
+        renderParticipants(participants);
+        renderStats(participants, contest);
+    } catch (e) { console.error(e); }
+}
+
+function renderAdminLeaderboard(board) {
+    const tbody = document.getElementById('adm-lb-body');
+    if (!board.length) { tbody.innerHTML = '<tr><td colspan="6" class="text-center text-dim">No data</td></tr>'; return; }
+    tbody.innerHTML = board.map(p => `
+        <tr>
+            <td class="rank ${p.rank <= 3 ? 'rank-' + p.rank : ''}">#${p.rank}</td>
+            <td>${esc(p.name)}</td>
+            <td class="text-dim">${esc(p.team_name)}</td>
+            <td><span class="badge badge-info">${p.rooms_escaped}/6</span></td>
+            <td>${fmtTime(p.total_time_sec)}</td>
+            <td>${p.wrong_attempts ? '<span class="badge badge-danger">' + p.wrong_attempts + '</span>' : '—'}</td>
+        </tr>
+    `).join('');
+}
+
+function renderParticipants(list) {
+    const el = document.getElementById('adm-participants');
+    if (!list.length) { el.innerHTML = '<p class="text-dim text-sm">No participants yet.</p>'; return; }
+    el.innerHTML = list.map(p => `
+        <div class="participant-row">
+            <div>
+                <strong>${esc(p.name)}</strong>
+                <span class="text-dim text-sm" style="margin-left:.5rem;">${esc(p.team_name)}</span>
+            </div>
+            <div class="flex gap-1 items-center">
+                <span class="badge badge-info">Room ${p.current_room}/6</span>
+                ${p.wrong_attempts > 0 ? `<span class="badge badge-danger">${p.wrong_attempts} wrong</span>` : ''}
+                ${p.current_room > 6 ? '<span class="badge badge-success">Done</span>' : ''}
+            </div>
+        </div>
+    `).join('');
+}
+
+function renderStats(participants, contest) {
+    document.getElementById('stat-participants').textContent = participants.length;
+    document.getElementById('stat-active').textContent = participants.filter(p => p.started_at && p.current_room <= 6).length;
+    document.getElementById('stat-finished').textContent = participants.filter(p => p.current_room > 6).length;
+    const statusEl = document.getElementById('stat-status');
+    statusEl.textContent = contest.status.toUpperCase();
+    statusEl.style.color = contest.status === 'running' ? 'var(--success)' : contest.status === 'ended' ? 'var(--danger)' : 'var(--warning)';
+}
+
+/* ─── Contest Controls ─── */
+document.getElementById('btn-contest-start').addEventListener('click', async () => {
+    if (!confirm('Start the contest?')) return;
+    await fetch(`${API}/api/admin/contest/start`, { method: 'POST' });
+    refresh();
+});
+document.getElementById('btn-contest-end').addEventListener('click', async () => {
+    if (!confirm('End the contest for ALL participants?')) return;
+    await fetch(`${API}/api/admin/contest/end`, { method: 'POST' });
+    refresh();
+});
+
+/* ─── Socket.io for live updates ─── */
+const socket = io();
+socket.on('leaderboard-update', (board) => {
+    if (isAdmin) renderAdminLeaderboard(board);
+});
+</script>
+</body>
+</html>
